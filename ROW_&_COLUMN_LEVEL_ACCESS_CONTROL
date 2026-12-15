@@ -42,6 +42,11 @@ VALUES
 -- =====================================================
 -- STEP 4: CHECK CURRENT USER AND GROUP MEMBERSHIP
 -- =====================================================
+SELECT
+    current_user() AS username,
+    is_member('admins') AS is_admin,    -- it checks if the user is a member of the workspace group
+    is_account_group_member('admins') AS is_account_admin; -- it checks if the user is a member of the account group
+
 
 SELECT
     current_user() AS username,
