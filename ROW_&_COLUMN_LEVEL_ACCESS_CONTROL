@@ -1,0 +1,378 @@
+Databricks – Row-Level and Column-Level Access Control
+
+These notes cover everything from creating user groups to implementing security policies and understanding how Databricks identifies the person executing a query.
+==================================================================================================================================
+CODE:
+-- =====================================================
+-- STEP 1: CREATE SCHEMAS
+-- =====================================================
+
+CREATE SCHEMA IF NOT EXISTS main.employee;
+
+CREATE SCHEMA IF NOT EXISTS main.security;
+
+
+-- =====================================================
+-- STEP 2: CREATE SAMPLE EMPLOYEE TABLE
+-- =====================================================
+
+CREATE OR REPLACE TABLE main.employee.employee_details
+(
+    emp_id INT,
+    emp_name STRING,
+    department STRING,
+    salary INT,
+    pan_number STRING
+);
+
+
+-- =====================================================
+-- STEP 3: INSERT SAMPLE DATA
+-- =====================================================
+
+INSERT INTO main.employee.employee_details
+VALUES
+(101, 'Rahul', 'IT', 80000, 'ABCDE1234F'),
+(102, 'Priya', 'HR', 70000, 'PQRST5678L'),
+(103, 'Amit', 'Finance', 90000, 'LMNOP1234Q'),
+(104, 'Neha', 'IT', 85000, 'XYZAB9876C'),
+(105, 'Sneha', 'HR', 75000, 'FGHIJ1234K');
+
+
+-- =====================================================
+-- STEP 4: CHECK CURRENT USER AND GROUP MEMBERSHIP
+-- =====================================================
+
+SELECT
+    current_user() AS username,
+    is_account_group_member('sensitive_data_admins')
+        AS is_admin,
+    is_account_group_member('data_engineers')
+        AS is_engineer,
+    is_account_group_member('data_analysts')
+        AS is_analyst;
+
+
+-- =====================================================
+-- STEP 5: CREATE ROW-LEVEL SECURITY FUNCTION
+-- =====================================================
+
+CREATE OR REPLACE FUNCTION main.security.employee_filter(
+    department STRING
+)
+RETURNS BOOLEAN
+
+RETURN
+    CASE
+
+        -- Admin can see all department records
+        WHEN is_account_group_member('sensitive_data_admins')
+            THEN TRUE
+
+        -- Engineers can see only IT records
+        WHEN is_account_group_member('data_engineers')
+            THEN department = 'IT'
+
+        -- Analysts can see only HR records
+        WHEN is_account_group_member('data_analysts')
+            THEN department = 'HR'
+
+        -- All other users are denied
+        ELSE FALSE
+
+    END;
+
+
+-- =====================================================
+-- STEP 6: APPLY ROW FILTER TO EMPLOYEE TABLE
+-- =====================================================
+
+ALTER TABLE main.employee.employee_details
+SET ROW FILTER main.security.employee_filter
+ON (department);
+
+
+-- =====================================================
+-- STEP 7: CREATE SALARY COLUMN MASKING FUNCTION
+-- =====================================================
+
+CREATE OR REPLACE FUNCTION main.security.mask_salary(
+    salary INT
+)
+RETURNS INT
+
+RETURN
+    CASE
+
+        -- Admin sees original salary
+        WHEN is_account_group_member('sensitive_data_admins')
+            THEN salary
+
+        -- Other users see NULL
+        ELSE NULL
+
+    END;
+
+
+-- =====================================================
+-- STEP 8: CREATE PAN COLUMN MASKING FUNCTION
+-- =====================================================
+
+CREATE OR REPLACE FUNCTION main.security.mask_pan(
+    pan STRING
+)
+RETURNS STRING
+
+RETURN
+    CASE
+
+        -- Admin sees original PAN
+        WHEN is_account_group_member('sensitive_data_admins')
+            THEN pan
+
+        -- Other users see masked PAN
+        ELSE '**********'
+
+    END;
+
+
+-- =====================================================
+-- STEP 9: APPLY MASK TO SALARY COLUMN
+-- =====================================================
+
+ALTER TABLE main.employee.employee_details
+ALTER COLUMN salary
+SET MASK main.security.mask_salary;
+
+
+-- =====================================================
+-- STEP 10: APPLY MASK TO PAN COLUMN
+-- =====================================================
+
+ALTER TABLE main.employee.employee_details
+ALTER COLUMN pan_number
+SET MASK main.security.mask_pan;
+
+
+-- =====================================================
+-- STEP 11: GRANT CATALOG PERMISSIONS
+-- =====================================================
+
+GRANT USE CATALOG ON CATALOG main
+TO `sensitive_data_admins`;
+
+GRANT USE CATALOG ON CATALOG main
+TO `data_engineers`;
+
+GRANT USE CATALOG ON CATALOG main
+TO `data_analysts`;
+
+
+-- =====================================================
+-- STEP 12: GRANT SCHEMA PERMISSIONS
+-- =====================================================
+
+GRANT USE SCHEMA ON SCHEMA main.employee
+TO `sensitive_data_admins`;
+
+GRANT USE SCHEMA ON SCHEMA main.employee
+TO `data_engineers`;
+
+GRANT USE SCHEMA ON SCHEMA main.employee
+TO `data_analysts`;
+
+GRANT USE SCHEMA ON SCHEMA main.security
+TO `sensitive_data_admins`;
+
+GRANT USE SCHEMA ON SCHEMA main.security
+TO `data_engineers`;
+
+GRANT USE SCHEMA ON SCHEMA main.security
+TO `data_analysts`;
+
+
+-- =====================================================
+-- STEP 13: GRANT TABLE ACCESS
+-- =====================================================
+
+GRANT SELECT ON TABLE main.employee.employee_details
+TO `sensitive_data_admins`;
+
+GRANT SELECT ON TABLE main.employee.employee_details
+TO `data_engineers`;
+
+GRANT SELECT ON TABLE main.employee.employee_details
+TO `data_analysts`;
+
+
+-- =====================================================
+-- STEP 14: GRANT FUNCTION EXECUTION PERMISSIONS
+-- =====================================================
+
+GRANT EXECUTE ON FUNCTION main.security.employee_filter
+TO `sensitive_data_admins`;
+
+GRANT EXECUTE ON FUNCTION main.security.employee_filter
+TO `data_engineers`;
+
+GRANT EXECUTE ON FUNCTION main.security.employee_filter
+TO `data_analysts`;
+
+GRANT EXECUTE ON FUNCTION main.security.mask_salary
+TO `sensitive_data_admins`;
+
+GRANT EXECUTE ON FUNCTION main.security.mask_salary
+TO `data_engineers`;
+
+GRANT EXECUTE ON FUNCTION main.security.mask_salary
+TO `data_analysts`;
+
+GRANT EXECUTE ON FUNCTION main.security.mask_pan
+TO `sensitive_data_admins`;
+
+GRANT EXECUTE ON FUNCTION main.security.mask_pan
+TO `data_engineers`;
+
+GRANT EXECUTE ON FUNCTION main.security.mask_pan
+TO `data_analysts`;
+
+
+-- =====================================================
+-- STEP 15: TEST THE SECURITY IMPLEMENTATION
+-- =====================================================
+
+SELECT *
+FROM main.employee.employee_details;
+
+=============================================================================================================================================================
+
+
+1. What is Access Control in Databricks?
+Access Control means deciding:
+- Who can access a table?
+- Which records can a user see?
+- Which columns can a user see?
+- Which sensitive values should be hidden?
+- Who can modify or delete data?
+
+Databricks uses Unity Catalog to manage data governance and access control.
+
+There are three important levels of access control:
+Type	What does it control?
+Table-level	Who can access a table?
+Row-level	Which rows can a user see?
+Column-level	Which column values can a user see?
+
+For example, consider a banking company with customer information.
+Customer ID	Name	Department	Branch	Salary	PAN
+101	Rahul	IT	Mumbai	80000	ABCDE1234F
+102	Priya	HR	Pune	70000	PQRST5678L
+103	Amit	Finance	Mumbai	90000	LMNOP1234Q
+104	Neha	IT	Pune	85000	XYZAB9876C
+We want different employees to see different information depending on their permissions.
+
+2. First understand Users and Groups
+Before implementing row-level or column-level security, we need to understand how Databricks identifies users and manages groups.
+
+User: An individual who logs into Databricks.
+
+Example:
+- tushar@company.com
+- rahul@company.com
+- priya@company.com
+Group: A collection of users having similar permissions.
+
+Instead of granting permissions individually to 100 employees, we can create groups and assign permissions to those groups.
+
+For example:
+sensitive_data_admins
+Unmasked access
+- Tushar (Admin)
+- Other authorized administrators
+
+data_engineers
+Masked access
+- Rahul
+- Amit
+
+data_analysts
+Masked access
+- Priya
+- Neha
+
+2.1 Types of groups in Databricks
+There are two important group scopes to understand.
+Workspace-level group	:
+Managed within a workspace	
+Can be specific to a workspace	
+Checked using is_member()	
+
+Account-level group:
+Managed centrally at account level
+Can be assigned to multiple workspaces
+Checked using is_account_group_member()
+
+A. Workspace-level groups
+These groups are managed within a particular Databricks workspace.
+
+B. Account-level groups
+These groups are created and managed centrally through the Databricks Account Console.
+An account-level group can be assigned to multiple workspaces, subject to workspace assignment and permissions.
+
+2.2 How to create an account-level group
+Step-by-step UI process
+1. Open the Databricks Account Console: Open Account Console.
+2. Navigate to User management.
+3. Click Groups.
+4. Click Add group.
+5. Enter the group name: sensitive_data_admins.
+6. Create the group.
+7. Open the group and add your user account as a member.
+8. Assign the group to the relevant workspace if required.
+
+3. How does Databricks identify the current user?
+This is one of the most important concepts in access control.
+When a user executes a SQL query, Databricks knows which identity is executing it.
+We can use built-in SQL functions to retrieve that information.
+
+3.1 current_user()
+This function returns the identity of the user executing the query.
+SELECT current_user();
+
+Example output:
+current_user()
+tushar@company.com
+Notice that this is a scalar function.
+
+3.2 is_member()
+This function checks whether the current user belongs to a workspace-level group.
+SELECT is_member('admins');
+
+If your current user belongs to the workspace admins group, the output is:
+TRUE
+Otherwise:
+FALSE
+
+3.3 is_account_group_member()
+This function checks whether the current user belongs to a particular account-level group.
+
+SELECT is_account_group_member('group_name');
+
+Function	Checks membership in
+current_user()	Returns current user identity
+is_member()	Workspace-level group
+is_account_group_member()	Account-level group
+
+============================================================
+REFER TO THE CODE AT THE START OF THIS PAGE
+============================================================
+
+
+
+
+
+
+
+
+
+
