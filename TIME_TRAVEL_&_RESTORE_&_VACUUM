@@ -1,0 +1,49 @@
+
+Delta lake maintains two things one is transaction log called as _delta_log which tracks every transaction performed on delta table and its version, and the other is the data files(mostly parquet).
+
+
+TIME TRAVEL:
+Time travel in delta lake provides access of older version of a delta table even if it updated, deleted or overwritten.
+
+
+First to check the table history:
+DESCRIBE HISTORY tablename;          -- this will display version no, timestamp, user, operation(insert,update,delete), metrics, etc
+
+Two ways to perform time travel:
+1. using VERSION AS OF
+a. through SQL
+select * from employees VERSION AS OF 0;
+
+b. through PySpark
+df = spark.read.format('delta')\
+    .option('versionAsOf', 0)\
+    .load('path')
+
+2. using TIMESTAMP AS OF
+a. through SQL
+select * from employees TIMESTAMP AS OF '2026-01-01 10:00:00';
+
+a. through PySpark
+df = spark.read.format('delta')\
+    .option('timestampAsOf', '2026-01-01 10:00:00')\
+    .load('path')
+
+
+RESTORE:
+It makes historical data as current.
+RESTORE table employee TO VERSION AS OF 1;      -- table is restored to the version 1.
+
+
+VACUUM:
+it deletes older physical data files which are older than 7 days.
+when you update or delete records, old files becomes absolute, but delta lake does not immediately physically delete the files.
+by default retetion period:
+delta log: 30 days
+data files: 7 days
+
+VACUUM employees;
+
+VACUUM employees RETAIN 336 HOURS;  -- changing retention period of employees to 14 days.
+
+
+
