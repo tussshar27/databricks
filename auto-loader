@@ -41,6 +41,8 @@ df_stream = spark.readStream.format('cloudFiles')\            # cloudFiles means
           .load('/Volumes/input/filepath/')
 #by default created dataframe will consider all the columns as string.
 
+IMPORTANT: we can't mention cloudFiles while writing the data as it is only supported for reading data.
+
 5. to write the data to location
 df_stream.writeStream\
         .option('checkpointLocation','/Volumes/checkpoint_directory')\        # checkpoint is the location were progress is stored by databricks. everytime we run the job, it will storage which files are processed
