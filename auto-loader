@@ -4,36 +4,36 @@ supported sources: azure ADLS , Blob storage, AWS S3, Google cloud storage
 
 supported files: json, csv, xml, parquet, avro, orc, text, and binaryfile (audio, image, video, etc)
 
-File detection :
+1. File detection :
 there are two modes:
-1. Directory Listing Mode (default, older mode):
+a. Directory Listing Mode (default, older mode):
 It identifies new files by listing the input directory.
 default, no additional permissiona are required.
 less efficient.
 
-2. File Notification Mode (recommended by databricks):
+b. File Notification Mode (recommended by databricks):
 whenever a new file arrives from any source to cloud storage then the storage account itself will create some notification and those are captured by Event Broker put those in a queue.
 In queue, autoloader will check what are the new files as compared to previous timestamp and it will process.
 additonal setup is required.
 very efficient.
 
-Trigger types:
+2. Trigger types:
 there are three types to run for real-time, near real-time or batch.
-1. Trigger - availableNow  - used for batch job
+a. Trigger - availableNow  - used for batch job
 .trigger(availableNow=True)
 it will process all the new files that are available now and stops automatically.
 
-2. Trigger - processingTime  -  used for continuous job
+b. Trigger - processingTime  -  used for continuous job
 .trigger(processingTime='1 minute')
 it runs continuously at a defined interval.
 best for real time or newar real time processing.
 
-3. Trigger - once
+c. Trigger - once
 .trigger(once=True)
 processes all data once then do exit.
 good for one time load.
 
-# to read the data
+4. to read the data
 # readStream is used for both batch and real-time streaming.
 df_stream = spark.readStream.format('cloudFiles')\            # cloudFiles means it is an autoloader
           .option('cloudFiles.format','json')\                # source file format
@@ -41,28 +41,27 @@ df_stream = spark.readStream.format('cloudFiles')\            # cloudFiles means
           .load('/Volumes/input/filepath/')
 #by default created dataframe will consider all the columns as string.
 
-# to write the data to location
+5. to write the data to location
 df_stream.writeStream\
         .option('checkpointLocation','/Volumes/checkpoint_directory')\        # checkpoint is the location were progress is stored by databricks. everytime we run the job, it will storage which files are processed
         .trigger(availableNow=True)\
         .start('/Volume/output_directory')\          # target location, by default it will write it in parquet and _delta_log format
         .awaitTermination()
 
-# to write the data to table
+6. to write the data to table
 df_stream.writeStream\
         .option('checkpointLocation','/Volumes/checkpoint_directory2')\        # checkpoint is the location were progress is stored by databricks. everytime we run the job, it will storage which files are processed
         .trigger(availableNow=True)\
         .table('catalog.schema.tablename')\          # target table
         .awaitTermination()
 
-# checkpoint - we can directly check the file in our data lake directory or databricks has given sql function to get the metadata of that file
+7. checkpoint - we can directly check the file in our data lake directory or databricks has given sql function to get the metadata of that file
 %sql
 select * from cloud_files_state('/Volumes/checkpoint_directory2');
 
-# schema option
-there are two ways: creating schema manually or inferSchema
-
-# creating external schema
+8. schema option
+there are two ways: 
+a. creating manual external schema 
 from pyspark.sql.types import StructType, StructField, StringType, IntType, FloatType, DateType, TimestampType
 schema = StructType([
   StructField('id', IntegerType(), False),
@@ -85,8 +84,8 @@ df_stream = spark.readStream.format('cloudFiles')\
 # checking the data in target table
 %sql
 select * from catalog.schema.tablename
-            
-# inferschema
+
+b. inferschema
 # combining both readStream and writeStream together
 df_stream = spark.readStream.format('cloudFiles')\
             .option('cloudFiles.format','json')
@@ -99,10 +98,24 @@ df_stream = spark.readStream.format('cloudFiles')\
             .table('catalog.schema.tablename')\
             .awaitTermination()
 
+# now upload the new file in input directory and rerun above command to process the incremental file load.
 
+9. schema change
+now what if there is a schema change in the incremental source file.
+df_stream = spark.readStream.format('cloudFiles')\
+            .option('cloudFiles.format','json')
+            .option('cloudFiles.inferColumnTypes','true')\
+            .option('cloudFiles.schemaEvolutionMode','rescue')\                    # merging schema changes automatically
+            .option('cloudFiles.schemaLocation','/Volumes/schema_directory2')\
+            .load('/Volumes/input_directory/')\
+            .writeStream\
+            .option('checkpointLocation','/Volumes/checkpoint_directory3')\
+            .trigger(availableNow=True)\
+            .table('catalog.schema.tablename')\
+            .awaitTermination()
 
-
-
+%sql
+select * from catalog.schema.tablename;
 
 
 
